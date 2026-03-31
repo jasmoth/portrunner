@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Port Runner - Operation: Nightfall</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, sans-serif; background-color: #000; color: white; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 12px; height: 12px; border: 2px solid rgba(0, 255, 0, 0.5); transform: translate(-50%, -50%); border-radius: 50%; }
+        #stats-panel { position: absolute; top: 20px; left: 20px; background: rgba(0,0,0,0.85); padding: 15px; border: 1px solid #0f0; border-radius: 4px; min-width: 150px; }
+        #fps-counter { position: absolute; top: 20px; right: 220px; background: rgba(0,0,0,0.8); color: #0f0; padding: 5px 10px; font-family: monospace; border: 1px solid #333; pointer-events: none; }
+        #timer { font-size: 32px; font-weight: bold; font-family: 'Courier New', monospace; color: #0f0; }
+        #status { font-size: 12px; letter-spacing: 1px; margin-top: 5px; color: #aaa; text-transform: uppercase; }
+        #minimap-container { position: absolute; top: 20px; right: 20px; width: 180px; height: 180px; background: rgba(0,0,0,0.9); border: 2px solid #333; border-radius: 4px; }
+        #clue-panel { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.95); padding: 15px; border: 2px solid #444; border-radius: 8px; }
+        #clue-grid { display: grid; grid-template-columns: repeat(3, 55px); grid-template-rows: repeat(3, 55px); gap: 8px; }
+        .clue-box { width: 55px; height: 55px; border: 1px solid #222; display: flex; align-items: center; justify-content: center; font-size: 10px; color: white; text-align: center; border-radius: 4px; font-weight: bold; }
+        #message { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); font-size: 32px; font-weight: bold; color: #ffff00; text-align: center; display: none; text-shadow: 0 0 15px #000; z-index: 10; padding: 20px; background: rgba(0,0,0,0.7); border: 1px solid #ff0; }
+        
+        #blocker, #loader { position: absolute; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; text-align: center; }
+        #loader { display: none; z-index: 101; background: #000; }
+        .loading-text { color: #0f0; font-family: 'Courier New', monospace; font-size: 24px; letter-spacing: 4px; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { opacity: 0.4; } 50% { opacity: 1; } 100% { opacity: 0.4; } }
+        
+        #instructions { max-width: 600px; color: #888; line-height: 1.6; margin: 20px; background: rgba(20,20,20,0.8); padding: 20px; border-left: 3px solid #0f0; }
+        button { padding: 20px 60px; font-size: 24px; cursor: pointer; background: #00ff00; border: none; font-weight: bold; border-radius: 4px; color: #000; transition: 0.2s; letter-spacing: 2px; }
+        button:hover { background: #55ff55; transform: scale(1.05); box-shadow: 0 0 20px rgba(0,255,0,0.4); }
+    </style>
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+    </script>
+</head>
+<body>
+
+    <div id="loader">
+        <div class="loading-text">ENCRYPTING UPLINK...</div>
+        <p style="color: #444; margin-top: 10px;">Scrambling Signal Presence</p>
+    </div>
+
+    <div id="blocker">
+        <h1 style="color: #00ff00; font-size: 60px; margin: 0; letter-spacing: 10px;">PORT RUNNER</h1>
+        <div id="final-score" style="margin-bottom: 10px; font-size: 24px; color: #0f0; font-family: 'Courier New'; white-space: pre-line;"></div>
+        <div id="instructions">
+            <b style="color: #fff; display: block; margin-bottom: 10px;">MISSION: ASSET RECOVERY</b>
+            1. Infiltrate the terminal. The target asset is a specific ground-level container.<br>
+            2. Use the <b>Neighbor Intel</b> grid (bottom) to identify the target by its surroundings.<br>
+            3. The <b>Green Zone</b> on your radar is an estimate; search the area carefully.<br>
+            4. <b>Tag the doors</b> to secure the package. Evacuate through the <b>Yellow Gate</b>.
+        </div>
+        <button id="play-btn">BEGIN INFILTRATION</button>
+    </div>
+
+    <div id="ui-layer">
+        <div id="fps-counter">FPS: --</div>
+        <div id="crosshair"></div>
+        <div id="stats-panel">
+            <div id="timer">00:00.00</div>
+            <div id="status">INIT...</div>
+        </div>
+        <div id="message"></div>
+        <div id="minimap-container"><canvas id="minimap" width="180" height="180"></canvas></div>
+        <div id="clue-panel">
+            <div id="clue-grid">
+                <div class="clue-box" id="c1"></div><div class="clue-box" id="c2"></div><div class="clue-box" id="c3"></div>
+                <div class="clue-box" id="c4"></div><div class="clue-box" id="c5"></div><div class="clue-box" id="c6"></div>
+                <div class="clue-box" id="c7"></div><div class="clue-box" id="c8" style="border: 2px solid #fff; background: #222;">TARGET</div><div class="clue-box" id="c9"></div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        const GRID_SIZE = 24, UNIT = 6.2, YARD_LIMIT = (GRID_SIZE * UNIT / 2) + 2;
+        const GATE_POS = { x: 0, z: YARD_LIMIT - 1.5 };
+        const ACCEL = 150, FRICTION = 8.5, BOUNCE_FORCE = 0.5, PLAYER_MAX_SPEED = 22;
+        const CONT_W = 2.5, CONT_H = 2.5, CONT_D = 5.8;
+
+        let scene, camera, renderer, controls, targetMesh;
+        let containers = [], searchlights = [], mapData = [];
+        let gameActive = false, foundTarget = false, startTime = 0;
+        let move = { f: false, b: false, l: false, r: false };
+        let velocity = new THREE.Vector3(), targetGridCoords = { x: 0, z: 0 };
+        let lastFpSTime = performance.now(), frameCount = 0;
+        
+        let fuzzyTargetPos = new THREE.Vector2();
+        const FUZZY_RADIUS = 25; 
+
+        const blocker = document.getElementById('blocker'), loader = document.getElementById('loader'), playBtn = document.getElementById('play-btn');
+
+        function createAsphaltTexture() {
+            const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, 512, 512);
+            for (let i = 0; i < 20000; i++) {
+                const x = Math.random() * 512, y = Math.random() * 512;
+                const lum = Math.random() * 10;
+                ctx.fillStyle = `rgba(${100+lum},${100+lum},${100+lum}, 0.05)`;
+                ctx.fillRect(x, y, 1, 1);
+            }
+            ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1;
+            for(let i=0; i<5; i++) {
+                ctx.beginPath(); ctx.moveTo(Math.random()*512, Math.random()*512);
+                for(let j=0; j<5; j++) ctx.lineTo(Math.random()*512, Math.random()*512);
+                ctx.stroke();
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(100, 100);
+            return tex;
+        }
+
+        function createFenceTexture() {
+            const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.strokeStyle = '#444'; ctx.lineWidth = 2; ctx.beginPath();
+            for(let i = -128; i < 128; i += 16) { ctx.moveTo(i, 0); ctx.lineTo(i + 128, 128); ctx.moveTo(i + 128, 0); ctx.lineTo(i, 128); }
+            ctx.stroke();
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(GRID_SIZE * 4, 1);
+            return tex;
+        }
+
+        class Searchlight {
+            constructor() {
+                this.radius = 4.5;
+                this.pos = new THREE.Vector3((Math.random()-0.5)*YARD_LIMIT*1.8, 0, (Math.random()-0.5)*YARD_LIMIT*1.8);
+                this.targetPos = new THREE.Vector3();
+                this.pickNewTarget();
+                const coneGeo = new THREE.CylinderGeometry(0.2, this.radius, 40, 16, 1, true);
+                const coneMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, side: THREE.DoubleSide });
+                this.cone = new THREE.Mesh(coneGeo, coneMat);
+                this.disc = new THREE.Mesh(new THREE.CircleGeometry(this.radius, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3 }));
+                this.disc.rotation.x = -Math.PI / 2;
+                scene.add(this.cone, this.disc);
+            }
+            pickNewTarget() {
+                this.targetPos.set((Math.random()-0.5)*YARD_LIMIT*1.9, 0, (Math.random()-0.5)*YARD_LIMIT*1.9);
+                this.currentSpeed = 10 + Math.random() * (PLAYER_MAX_SPEED - 10);
+                this.waitTimer = Math.random() * 1.5;
+            }
+            update(delta) {
+                if (this.waitTimer > 0) { this.waitTimer -= delta; return; }
+                const dir = new THREE.Vector3().subVectors(this.targetPos, this.pos);
+                if (dir.length() < 0.5) this.pickNewTarget();
+                else { dir.normalize(); this.pos.addScaledVector(dir, this.currentSpeed * delta); }
+                this.disc.position.copy(this.pos); this.disc.position.y = 0.06;
+                this.cone.position.set(this.pos.x, 20, this.pos.z);
+            }
+            dispose() { scene.remove(this.cone, this.disc); }
+        }
+
+        function createContainerTexture(color, isDoor = false) {
+            const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            const hex = '#' + color.toString(16).padStart(6, '0');
+            ctx.fillStyle = hex; ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = 'rgba(0,0,0,0.2)'; 
+            for(let i = 0; i < 256; i += 16) ctx.fillRect(i, 0, 4, 256);
+            if(isDoor) {
+                ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 8; ctx.strokeRect(4,4,248,248);
+                ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(124, 0, 8, 256);
+                ctx.fillStyle = 'rgba(0,0,0,0.4)'; 
+                ctx.fillRect(60, 10, 6, 236); ctx.fillRect(190, 10, 6, 236);
+                ctx.fillStyle = '#fff'; ctx.fillRect(140, 200, 20, 10); 
+                ctx.fillStyle = '#ffcc00'; ctx.fillRect(140, 215, 15, 5);
+                ctx.fillStyle = '#000'; ctx.font = "bold 8px Arial"; ctx.fillText("HAZ", 142, 208);
+            }
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000);
+            scene.fog = new THREE.Fog(0x000000, 5, 35); 
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 45);
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+            scene.add(new THREE.AmbientLight(0xffffff, 0.15));
+            
+            const asphaltTex = createAsphaltTexture();
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.MeshStandardMaterial({map: asphaltTex, roughness: 0.8}));
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            const fenceTex = createFenceTexture();
+            const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTex, transparent: true, opacity: 0.3, side: THREE.DoubleSide });
+            const fenceGeo = new THREE.PlaneGeometry(YARD_LIMIT * 2, CONT_H);
+            const fN = new THREE.Mesh(fenceGeo, fenceMat); fN.position.set(0, CONT_H/2, -YARD_LIMIT); scene.add(fN);
+            const fS = new THREE.Mesh(fenceGeo, fenceMat); fS.position.set(0, CONT_H/2, YARD_LIMIT); scene.add(fS);
+            const fE = new THREE.Mesh(fenceGeo, fenceMat); fE.position.set(YARD_LIMIT, CONT_H/2, 0); fE.rotation.y = -Math.PI/2; scene.add(fE);
+            const fW = new THREE.Mesh(fenceGeo, fenceMat); fW.position.set(-YARD_LIMIT, CONT_H/2, 0); fW.rotation.y = Math.PI/2; scene.add(fW);
+
+            const gate = new THREE.Mesh(new THREE.BoxGeometry(6, 0.1, 3), new THREE.MeshStandardMaterial({color: 0xaaaa00, emissive: 0x222200}));
+            gate.position.set(GATE_POS.x, 0.05, GATE_POS.z);
+            scene.add(gate);
+
+            controls = new PointerLockControls(camera, document.body);
+            controls.addEventListener('unlock', () => { if(!gameActive) blocker.style.display = 'flex'; });
+            
+            playBtn.addEventListener('click', () => {
+                blocker.style.display = 'none'; loader.style.display = 'flex';
+                requestAnimationFrame(() => setTimeout(resetGame, 50));
+            });
+            
+            document.addEventListener('keydown', (e) => { if(e.code==='KeyW') move.f=true; if(e.code==='KeyS') move.b=true; if(e.code==='KeyA') move.l=true; if(e.code==='KeyD') move.r=true; });
+            document.addEventListener('keyup', (e) => { if(e.code==='KeyW') move.f=false; if(e.code==='KeyS') move.b=false; if(e.code==='KeyA') move.l=false; if(e.code==='KeyD') move.r=false; });
+
+            window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+            animate();
+        }
+
+        function resetGame() {
+            velocity.set(0,0,0);
+            containers.forEach(c => { c.material.forEach(m => { if(m.map) m.map.dispose(); m.dispose(); }); c.geometry.dispose(); scene.remove(c); });
+            searchlights.forEach(s => s.dispose());
+            containers = []; searchlights = [];
+            mapData = Array.from({length: GRID_SIZE}, () => Array.from({length: GRID_SIZE}, () => []));
+            foundTarget = false;
+            
+            const boxGeo = new THREE.BoxGeometry(CONT_W, CONT_H, CONT_D);
+            for (let x = 0; x < GRID_SIZE; x++) {
+                for (let z = 0; z < GRID_SIZE; z++) {
+                    if (x % 3 === 0 || z % 4 === 0) continue; 
+                    const stack = Math.floor(Math.random() * 4) + 1;
+                    for (let y = 0; y < stack; y++) {
+                        const col = [0xcc0000, 0x1976d2, 0x388e3c, 0xfbc02d, 0x7b1fa2][Math.floor(Math.random()*5)];
+                        const sideTex = createContainerTexture(col, false), doorTex = createContainerTexture(col, true);
+                        const mats = [new THREE.MeshStandardMaterial({map: sideTex}), new THREE.MeshStandardMaterial({map: sideTex}), new THREE.MeshStandardMaterial({color: col}), new THREE.MeshStandardMaterial({color: col}), new THREE.MeshStandardMaterial({map: doorTex}), new THREE.MeshStandardMaterial({map: doorTex})];
+                        const mesh = new THREE.Mesh(boxGeo, mats);
+                        mesh.position.set(x*UNIT - (GRID_SIZE*UNIT/2), y*CONT_H + (CONT_H/2), z*UNIT - (GRID_SIZE*UNIT/2));
+                        mesh.userData = { x, y, z, col };
+                        mapData[x][z][y] = col;
+                        scene.add(mesh); containers.push(mesh);
+                    }
+                }
+            }
+
+            const ground = containers.filter(c => c.userData.y === 0);
+            targetMesh = ground[Math.floor(Math.random() * ground.length)];
+            const {x: tx, y: ty, z: tz} = targetMesh.userData;
+            targetGridCoords = { x: tx, z: tz };
+            
+            const angle = Math.random() * Math.PI * 2;
+            const dist = Math.random() * (FUZZY_RADIUS * 0.9);
+            fuzzyTargetPos.set(
+                (tx*UNIT - (GRID_SIZE*UNIT/2)) + Math.cos(angle) * dist,
+                (tz*UNIT - (GRID_SIZE*UNIT/2)) + Math.sin(angle) * dist
+            );
+
+            const getHex = (gx, gy, gz) => { if(gx < 0 || gx >= GRID_SIZE || gz < 0 || gz >= GRID_SIZE) return 'transparent'; const c = mapData[gx][gz][gy]; return c ? '#' + c.toString(16).padStart(6, '0') : 'transparent'; };
+            const offsets = [[-1, 2, 0], [0, 2, 0], [1, 2, 0], [-1, 1, 0], [0, 1, 0], [1, 1, 0], [-1, 0, 0], [0, 0, 0], [1, 0, 0]];
+            offsets.forEach((off, i) => { document.getElementById('c' + (i+1)).style.background = getHex(tx+off[0], ty+off[1], tz+off[2]); });
+
+            for(let i=0; i<15; i++) searchlights.push(new Searchlight());
+            camera.position.set(0, 1.6, YARD_LIMIT - 4);
+            camera.rotation.set(0, 0, 0);
+            startTime = performance.now();
+            document.getElementById('status').innerText = "INFILTRATING TERMINAL...";
+            loader.style.display = 'none'; gameActive = true; controls.lock();
+        }
+
+        function handlePhysics(delta) {
+            const forward = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion); forward.y = 0; forward.normalize();
+            const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0,1,0)).normalize();
+            let inputForce = new THREE.Vector3();
+            if(move.f) inputForce.add(forward); if(move.b) inputForce.sub(forward);
+            if(move.l) inputForce.sub(right); if(move.r) inputForce.add(right);
+            if(inputForce.length() > 0) velocity.addScaledVector(inputForce.normalize(), ACCEL * delta);
+            velocity.addScaledVector(velocity, -FRICTION * delta);
+            const nextPos = camera.position.clone().addScaledVector(velocity, delta);
+            const b = 0.8; let collision = false;
+            if (nextPos.x > YARD_LIMIT-b || nextPos.x < -YARD_LIMIT+b) { velocity.x *= -BOUNCE_FORCE; collision = true; }
+            if (nextPos.z < -YARD_LIMIT+b) { velocity.z *= -BOUNCE_FORCE; collision = true; }
+            if (nextPos.z > YARD_LIMIT-b && Math.abs(nextPos.x) > 3.2) { velocity.z *= -BOUNCE_FORCE; collision = true; }
+            for(let c of containers) {
+                if(c.userData.y === 0 && Math.abs(nextPos.x-c.position.x) < 1.25+b && Math.abs(nextPos.z-c.position.z) < 2.9+b) {
+                    if (Math.abs(camera.position.x - c.position.x) > (1.25 + b)) velocity.x *= -BOUNCE_FORCE;
+                    else velocity.z *= -BOUNCE_FORCE;
+                    collision = true; break;
+                }
+            }
+            if(!collision) camera.position.copy(nextPos);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            frameCount++; const now = performance.now();
+            if (now >= lastFpSTime + 1000) { document.getElementById('fps-counter').innerText = `FPS: ${frameCount}`; frameCount = 0; lastFpSTime = now; }
+
+            if(gameActive && controls.isLocked) {
+                const delta = 0.016; handlePhysics(delta);
+                searchlights.forEach(s => {
+                    s.update(delta);
+                    if(camera.position.distanceTo(s.disc.position) < s.radius - 0.4) {
+                        gameActive = false; document.getElementById('final-score').innerText = "SIGNAL COMPROMISED\nPAYOUT FORFEITED";
+                        document.getElementById('final-score').style.color = "red"; controls.unlock();
+                    }
+                });
+                
+                // MISSION SUCCESS CHECK
+                if(foundTarget && camera.position.distanceTo(new THREE.Vector3(GATE_POS.x, 1.6, GATE_POS.z)) < 2.5) {
+                    gameActive = false; 
+                    
+                    // SCORE CALCULATION
+                    const distToGate = targetMesh.position.distanceTo(new THREE.Vector3(GATE_POS.x, 0, GATE_POS.z));
+                    const maxDist = YARD_LIMIT * 2;
+                    const bonusPercent = Math.min(distToGate / maxDist, 1.0);
+                    const finalPayout = 10000 + Math.floor(bonusPercent * 10000);
+                    
+                    document.getElementById('final-score').innerText = `EXTRACTION SUCCESS\nTIME: ${document.getElementById('timer').innerText}\nLAUNDERED PAYOUT: ${finalPayout.toLocaleString()} €`;
+                    document.getElementById('final-score').style.color = "#0f0"; 
+                    controls.unlock();
+                }
+                
+                const elapsed = performance.now() - startTime;
+                document.getElementById('timer').innerText = `${Math.floor(elapsed/1000).toString().padStart(2,'0')}.${Math.floor((elapsed%1000)/10).toString().padStart(2,'0')}`;
+                
+                const canvas = document.getElementById('minimap'), ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#000'; ctx.fillRect(0,0,180,180);
+                const zoom = 180 / (YARD_LIMIT * 2.2), off = 90;
+                
+                ctx.fillStyle = foundTarget && (Date.now()%600 < 300) ? '#ff0' : '#440'; ctx.fillRect(GATE_POS.x*zoom+off-4, GATE_POS.z*zoom+off-4, 8, 8);
+                if (!foundTarget) {
+                    ctx.fillStyle = 'rgba(0, 255, 0, 0.15)'; ctx.strokeStyle = 'rgba(0, 255, 0, 0.4)';
+                    ctx.beginPath(); ctx.arc(fuzzyTargetPos.x*zoom+off, fuzzyTargetPos.y*zoom+off, FUZZY_RADIUS*zoom, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+                }
+                ctx.fillStyle = 'rgba(255,255,255,0.2)'; searchlights.forEach(s => { ctx.beginPath(); ctx.arc(s.pos.x*zoom+off, s.pos.z*zoom+off, s.radius*zoom, 0, 7); ctx.fill(); });
+                ctx.fillStyle = '#0f0'; ctx.beginPath(); ctx.arc(camera.position.x*zoom+off, camera.position.z*zoom+off, 3, 0, 7); ctx.fill();
+            }
+            renderer.render(scene, camera);
+        }
+
+        const raycaster = new THREE.Raycaster();
+        document.addEventListener('mousedown', () => {
+            if(!controls.isLocked || foundTarget) return;
+            raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+            const hits = raycaster.intersectObjects(containers);
+            if(hits.length > 0 && hits[0].distance < 5 && hits[0].object === targetMesh) {
+                foundTarget = true; document.getElementById('status').innerText = "OBJECTIVE SECURED - GET OUT";
+                document.getElementById('message').style.display = 'block'; document.getElementById('message').innerHTML = "ASSET SECURED<br><span style='font-size:16px'>PROCEED TO EXTRACTION POINT</span>";
+                setTimeout(() => document.getElementById('message').style.display = 'none', 4000);
+            }
+        });
+        init();
+    </script>
+</body>
+</html>
